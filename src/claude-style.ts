@@ -632,6 +632,15 @@ function hasImageBlock(result: any): boolean {
 	return (Array.isArray(result?.content) ? result.content : []).some((block: any) => block?.type === "image");
 }
 
+/** True when a bash result carries a pi-diff payload attached by pi-diff's tool_result hook. */
+function hasBashDiff(result: unknown): boolean {
+	if (!result || typeof result !== "object") return false;
+	const details = (result as { details?: unknown }).details;
+	if (!details || typeof details !== "object") return false;
+	const payload = (details as Record<string, unknown>).__piDiff;
+	return Boolean(payload && typeof payload === "object" && (payload as { version?: unknown }).version === 1);
+}
+
 /** Built-in inline body tools plus whatever the config adds. */
 const inlinesBody = (toolName: string | undefined): boolean =>
 	GROUP_INLINE_BODY_TOOLS.has(toolName ?? "") || extraInlineTools.has(toolName ?? "");
@@ -895,7 +904,10 @@ function renderGrouped(container: any, width: number): string[] {
 		if (expandFileTools) {
 			for (const tool of tools) {
 				if (autoOpenedFileTools.has(tool)) continue;
-				if (!tool.result || !GROUP_INLINE_BODY_TOOLS.has(tool.toolName ?? "")) continue;
+				if (!tool.result || tool.isPartial) continue;
+				const isAutoExpandable =
+					GROUP_INLINE_BODY_TOOLS.has(tool.toolName ?? "") || (tool.toolName === "bash" && hasBashDiff(tool.result));
+				if (!isAutoExpandable) continue;
 				autoOpenedFileTools.add(tool);
 				if (!tool.expanded) tool.setExpanded?.(true);
 			}

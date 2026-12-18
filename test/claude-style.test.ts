@@ -433,6 +433,202 @@ describe("claudecode tool style", () => {
 		expect(opened).toBe(0);
 	});
 
+	it("auto-expands a finished bash tool carrying details.__piDiff once, breaks the group, and respects collapse", () => {
+		setClaudeStyleTheme(theme);
+		withClaudeToolStyle({ name: "bash", label: "Bash" });
+		withClaudeToolStyle({ name: "read", label: "Read" });
+		setClaudeStyleAgentActive(true);
+		setClaudeStyleExpandFileTools(true);
+		const calls: boolean[] = [];
+		const bashTool = {
+			toolCallId: "b1",
+			toolName: "bash",
+			result: {
+				content: [{ type: "text", text: "ok" }],
+				details: {
+					__piDiff: {
+						version: 1,
+						kind: "diff",
+						files: [],
+						totalFiles: 1,
+						totalAdded: 1,
+						totalRemoved: 0,
+						omittedFiles: 0,
+					},
+				},
+			},
+			isPartial: false,
+			expanded: false,
+			setExpanded(value: boolean) {
+				calls.push(value);
+				this.expanded = value;
+			},
+			render() {
+				return this.expanded
+					? ["", " ✓ Bash (node edit.mjs)", "   bash stdout", "   app.ts +1 -0"]
+					: ["", " ✓ Bash (node edit.mjs)", "   └ 1 line · +1 (1 file)"];
+			},
+		};
+		const readTool = {
+			toolCallId: "r1",
+			toolName: "read",
+			result: {},
+			isPartial: false,
+			expanded: false,
+			render: () => ["", " ✓ Read (src/a.ts)", "   └ 1 line"],
+		};
+		const container = new Container();
+		container.addChild(readTool as never);
+		container.addChild(bashTool as never);
+		try {
+			installClaudeChatGrouping(true);
+			const lines = container.render(80).map(strip);
+			expect(calls).toEqual([true]);
+			expect(bashTool.expanded).toBe(true);
+			// Expanded bash leaves the collapsed group so its full-width diff renders ungrouped.
+			expect(lines.some((line) => line.includes("Done ("))).toBe(false);
+			expect(lines.some((line) => line.includes("app.ts +1 -0"))).toBe(true);
+
+			// User collapses it; subsequent renders must not re-open it.
+			bashTool.setExpanded(false);
+			calls.length = 0;
+			const afterCollapse = container.render(80).map(strip);
+			expect(calls).toEqual([]);
+			expect(bashTool.expanded).toBe(false);
+			expect(afterCollapse.some((line) => line.includes("Done (2 tool calls)"))).toBe(true);
+		} finally {
+			installClaudeChatGrouping(false);
+			setClaudeStyleExpandFileTools(false);
+			setClaudeStyleAgentActive(false);
+		}
+	});
+
+	it("keeps a finished plain bash tool without details.__piDiff collapsed and grouped", () => {
+		setClaudeStyleTheme(theme);
+		withClaudeToolStyle({ name: "bash", label: "Bash" });
+		setClaudeStyleAgentActive(true);
+		setClaudeStyleExpandFileTools(true);
+		let opened = 0;
+		const makeBash = (id: string) => ({
+			toolCallId: id,
+			toolName: "bash",
+			result: { content: [{ type: "text", text: "ok" }], details: {} },
+			isPartial: false,
+			expanded: false,
+			setExpanded() {
+				opened++;
+			},
+			render: () => ["", ` ✓ Bash (${id})`, "   └ 1 line"],
+		});
+		const container = new Container();
+		container.addChild(makeBash("b1") as never);
+		container.addChild(makeBash("b2") as never);
+		try {
+			installClaudeChatGrouping(true);
+			const lines = container.render(80).map(strip);
+			expect(opened).toBe(0);
+			expect(lines.some((line) => line.includes("Done (2 tool calls)"))).toBe(true);
+		} finally {
+			installClaudeChatGrouping(false);
+			setClaudeStyleExpandFileTools(false);
+			setClaudeStyleAgentActive(false);
+		}
+	});
+
+	it("does not prematurely auto-expand a streaming bash tool while isPartial is true", () => {
+		setClaudeStyleTheme(theme);
+		withClaudeToolStyle({ name: "bash", label: "Bash" });
+		setClaudeStyleAgentActive(true);
+		setClaudeStyleExpandFileTools(true);
+		const calls: boolean[] = [];
+		const streamingBash = {
+			toolCallId: "b-stream",
+			toolName: "bash",
+			result: {
+				content: [{ type: "text", text: "running..." }],
+				details: {
+					__piDiff: {
+						version: 1,
+						kind: "diff",
+						files: [],
+						totalFiles: 1,
+						totalAdded: 1,
+						totalRemoved: 0,
+						omittedFiles: 0,
+					},
+				},
+			},
+			isPartial: true,
+			expanded: false,
+			setExpanded(value: boolean) {
+				calls.push(value);
+				this.expanded = value;
+			},
+			render: () => ["", " ⠋ Bash (node edit.mjs)", "   └ 1 line"],
+		};
+		const container = new Container();
+		container.addChild(streamingBash as never);
+		try {
+			installClaudeChatGrouping(true);
+			container.render(80);
+			expect(calls).toEqual([]);
+			expect(streamingBash.expanded).toBe(false);
+
+			// Once streaming settles (isPartial: false), it auto-expands once.
+			streamingBash.isPartial = false;
+			container.render(80);
+			expect(calls).toEqual([true]);
+			expect(streamingBash.expanded).toBe(true);
+		} finally {
+			installClaudeChatGrouping(false);
+			setClaudeStyleExpandFileTools(false);
+			setClaudeStyleAgentActive(false);
+		}
+	});
+
+	it("keeps a bash tool with details.__piDiff collapsed when expandFileTools is off", () => {
+		setClaudeStyleTheme(theme);
+		withClaudeToolStyle({ name: "bash", label: "Bash" });
+		setClaudeStyleAgentActive(true);
+		setClaudeStyleExpandFileTools(false);
+		let opened = 0;
+		const bashTool = {
+			toolCallId: "b-off",
+			toolName: "bash",
+			result: {
+				content: [{ type: "text", text: "ok" }],
+				details: {
+					__piDiff: {
+						version: 1,
+						kind: "diff",
+						files: [],
+						totalFiles: 1,
+						totalAdded: 2,
+						totalRemoved: 1,
+						omittedFiles: 0,
+					},
+				},
+			},
+			isPartial: false,
+			expanded: false,
+			setExpanded() {
+				opened++;
+			},
+			render: () => ["", " ✓ Bash (node edit.mjs)", "   └ 1 line · +2 -1 (1 file)"],
+		};
+		const container = new Container();
+		container.addChild(bashTool as never);
+		try {
+			installClaudeChatGrouping(true);
+			container.render(80);
+			expect(opened).toBe(0);
+			expect(bashTool.expanded).toBe(false);
+		} finally {
+			installClaudeChatGrouping(false);
+			setClaudeStyleAgentActive(false);
+		}
+	});
+
 	it("still breaks the group apart for a tool whose body a tree row cannot carry", () => {
 		// read highlights asynchronously and can hold an image payload; bash output runs to hundreds
 		// of lines. Keeping either inside a cached group would freeze the pre-highlight text, drop

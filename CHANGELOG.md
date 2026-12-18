@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.4] - 2026-12-18
+
+### Added
+
+- **`claudeStyle.expandFileTools` for `bash` diffs:** Finished (`!isPartial`) `bash` tool calls carrying a `pi-diff` payload (`details.__piDiff` with `version === 1`) now auto-expand once via `autoOpenedFileTools` and break out of collapsed tool groups (`leavesGroup`) so their full-width diff renders ungrouped. Plain `bash` calls without `details.__piDiff` and streaming `bash` calls (`isPartial: true`) stay collapsed/grouped, and manual collapse (click or Ctrl+O) sticks.
+
 ## [0.10.3] - 2026-11-26
 
 ### Added
