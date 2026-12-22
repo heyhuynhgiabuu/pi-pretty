@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.5] - 2026-12-22
+
+### Fixed
+
+- **Crash on mouse input with pi-tui 1.11:** Clicking or scrolling over a folded tool group exited pi with `Cannot read properties of undefined (reading '0')`. The grouped renderer hand-built pi-tui 1.6's `childLines` shape; the host now builds it.
+
 ## [0.10.4] - 2026-12-18
 
 ### Added

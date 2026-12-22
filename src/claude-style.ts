@@ -860,7 +860,11 @@ function isSameGroup(entry: CachedGroupRender, members: AnyComponent[], tools: A
 	return true;
 }
 
-function renderGrouped(container: any, width: number): string[] {
+function renderGrouped(
+	container: any,
+	width: number,
+	hostRender: (this: unknown, width: number) => string[],
+): string[] {
 	const children: any[] = container.children;
 	const state = groupCacheState(container);
 	// Appending keeps the first child; a rebuild replaces it with a fresh component.
@@ -876,13 +880,11 @@ function renderGrouped(container: any, width: number): string[] {
 	state.firstChild = children[0];
 	state.theme = themeGeneration;
 	state.width = width;
-	const lines: string[] = [];
 	const layout: Array<{ component: AnyComponent; height: number }> = [];
 	const parts: string[][] = [];
 	const push = (component: AnyComponent, rendered: string[]): void => {
 		layout.push({ component, height: rendered.length });
 		parts.push(rendered);
-		for (const line of rendered) lines.push(line);
 	};
 	let index = 0;
 	while (index < children.length) {
@@ -968,9 +970,15 @@ function renderGrouped(container: any, width: number): string[] {
 		index = end;
 	}
 	container.mouseLayout = { width, children: layout };
-	// pi-tui 1.6 routes mouse events through `childLines`; without it the host maps clicks onto the
-	// ungrouped children and re-renders them to rebuild that layout.
-	container.childLines = { width, children: layout.map((entry) => entry.component), parts, lines };
+	// pi-tui routes mouse events through the private `childLines`, whose shape changes between releases,
+	// so let the host build it from the grouped rows and then point it at the real components.
+	const grouped = new Container() as any;
+	grouped.children = parts.map((rows) => ({ render: () => rows }));
+	const lines = hostRender.call(grouped, width);
+	if (grouped.childLines) {
+		grouped.childLines.children = layout.map((entry) => entry.component);
+		container.childLines = grouped.childLines;
+	}
 	return lines;
 }
 
@@ -992,7 +1000,7 @@ export function installClaudeChatGrouping(enabled = true): void {
 	}
 	proto.render = function renderChatWithToolGroups(this: { children: unknown[] }, width: number): string[] {
 		try {
-			if (this.children.some(isToolComponent)) return renderGrouped(this, width);
+			if (this.children.some(isToolComponent)) return renderGrouped(this, width, base);
 		} catch {
 			// fall through to the original render
 		}
